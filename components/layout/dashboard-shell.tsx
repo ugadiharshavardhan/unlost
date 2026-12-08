@@ -25,7 +25,7 @@ import {
   useRealtimeNotifications,
   type RealtimeNotificationRow,
 } from "@/hooks/use-realtime-notifications";
-import { formatDateTimeUtc } from "@/utils/format-date";
+import { LocalDateTime } from "@/components/shared/local-time";
 import { cn } from "@/lib/utils";
 
 const topNavLinks = [
@@ -202,7 +202,7 @@ export function DashboardShell({
                               {notif.message}
                             </p>
                             <p className="mt-1 font-mono text-[10px] text-[#94A3B8]">
-                              {formatDateTimeUtc(notif.created_at)}
+                              <LocalDateTime value={notif.created_at} />
                             </p>
                           </div>
                           {!notif.is_read && (

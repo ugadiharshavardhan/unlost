@@ -23,7 +23,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
-import { formatShortDate } from "@/utils/format-date";
+import { LocalShortDate } from "@/components/shared/local-time";
 import type { PublicItemCardData } from "@/services/public-items.service";
 import { CATEGORY_LABELS, type ItemCategory } from "@/types/reports";
 
@@ -268,7 +268,7 @@ export function LandingPage({
                           </span>
                           <span className="inline-flex items-center gap-1 shrink-0">
                             <Calendar className="h-3 w-3" />
-                            {formatShortDate(item.event_timestamp)}
+                            <LocalShortDate value={item.event_timestamp} />
                           </span>
                         </div>
                       </CardContent>

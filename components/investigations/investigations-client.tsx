@@ -24,6 +24,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { InvestigationTimeline } from "@/components/shared/investigation-timeline";
 import { SimilarityBreakdown } from "@/components/shared/similarity-breakdown";
 import type { InvestigationCentreItem } from "@/services/investigations-centre.service";
+import { LocalDateTime } from "@/components/shared/local-time";
 import { formatDateTimeUtc } from "@/utils/format-date";
 
 export function InvestigationsClient({
@@ -138,7 +139,7 @@ export function InvestigationsClient({
                 {inv.title}
               </CardTitle>
               <CardDescription>
-                {inv.reportType} · Updated {formatDateTimeUtc(inv.updatedAt)}
+                {inv.reportType} · Updated <LocalDateTime value={inv.updatedAt} />
                 {inv.nextAction ? ` · Next: ${inv.nextAction}` : ""}
               </CardDescription>
             </div>

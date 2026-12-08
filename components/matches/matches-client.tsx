@@ -20,7 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CaseStatusBadge } from "@/components/shared/case-status-badge";
 import { SimilarityBreakdown } from "@/components/shared/similarity-breakdown";
-import { formatDateTimeUtc } from "@/utils/format-date";
+import { LocalDateTime } from "@/components/shared/local-time";
 import type { EnrichedMatch } from "@/services/matches.service";
 
 function getTierBadge(score: number, completeness: number) {
@@ -210,7 +210,7 @@ export function MatchesClient({
                         {item?.event_timestamp && (
                           <span className="inline-flex items-center gap-1">
                             <Calendar className="h-3 w-3" />
-                            {formatDateTimeUtc(item.event_timestamp)}
+                            <LocalDateTime value={item.event_timestamp} />
                           </span>
                         )}
                       </div>

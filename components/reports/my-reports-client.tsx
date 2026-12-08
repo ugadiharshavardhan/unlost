@@ -20,7 +20,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CaseStatusBadge } from "@/components/shared/case-status-badge";
-import { formatDateTimeUtc, formatShortDate } from "@/utils/format-date";
+import { LocalDateTime, LocalShortDate } from "@/components/shared/local-time";
 import type { CaseStatus } from "@/types/domain";
 import {
   CATEGORY_LABELS,
@@ -361,7 +361,7 @@ export function MyReportsClient({
                           </span>
                           <span className="inline-flex items-center gap-1">
                             <Calendar className="h-3 w-3" />
-                            {formatShortDate(report.event_timestamp)}
+                            <LocalShortDate value={report.event_timestamp} />
                           </span>
                         </div>
                       </div>
@@ -515,7 +515,7 @@ export function MyReportsClient({
               <div>
                 <p className="text-[#64748B]">Event Timestamp</p>
                 <p className="mt-0.5 font-medium text-[#0F172A]">
-                  {formatDateTimeUtc(detailReport.event_timestamp)}
+                  <LocalDateTime value={detailReport.event_timestamp} />
                 </p>
               </div>
               <div>

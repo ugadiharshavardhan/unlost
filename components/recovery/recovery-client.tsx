@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
-import { formatDateTimeUtc } from "@/utils/format-date";
+import { LocalDateTime } from "@/components/shared/local-time";
 import type { RecoveryCaseSummary } from "@/services/recovery.service";
 
 export function RecoveryClient({
@@ -342,9 +342,11 @@ export function RecoveryClient({
                     </p>
                     <p className="mt-0.5 text-[#0F172A]">
                       Completed{" "}
-                      {item.confirmedAt
-                        ? formatDateTimeUtc(item.confirmedAt)
-                        : "recently"}
+                      {item.confirmedAt ? (
+                        <LocalDateTime value={item.confirmedAt} />
+                      ) : (
+                        "recently"
+                      )}
                       . Both lost and found reports are now marked as recovered.
                     </p>
                   </div>

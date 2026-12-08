@@ -27,7 +27,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CaseStatusBadge } from "@/components/shared/case-status-badge";
 import { ItemCardSkeleton } from "@/components/ui/skeleton";
-import { formatShortDate } from "@/utils/format-date";
+import { LocalShortDate } from "@/components/shared/local-time";
 import type { CaseStatus } from "@/types/domain";
 import type { DbItemReport } from "@/types/reports";
 
@@ -253,7 +253,7 @@ async function DashboardOverviewContent() {
                         {report.location_name}
                       </span>
                       <span className="font-mono text-[11px]">
-                        {formatShortDate(report.created_at)}
+                        <LocalShortDate value={report.created_at} />
                       </span>
                     </div>
                   </CardContent>

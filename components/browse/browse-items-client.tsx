@@ -15,7 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LocationViewer } from "@/components/maps/location-viewer";
-import { formatDateTimeUtc, formatShortDate } from "@/utils/format-date";
+import { LocalDateTime, LocalShortDate } from "@/components/shared/local-time";
 import type { PublicItemCardData } from "@/services/public-items.service";
 import {
   CATEGORY_LABELS,
@@ -347,7 +347,7 @@ export function BrowseItemsClient({
                       </button>
                       <span className="inline-flex items-center gap-1 shrink-0">
                         <Calendar className="h-3 w-3" />
-                        {formatShortDate(item.event_timestamp)}
+                        <LocalShortDate value={item.event_timestamp} />
                       </span>
                     </div>
 
@@ -422,7 +422,7 @@ export function BrowseItemsClient({
               <div>
                 <p className="text-[#475569]">Reported Date</p>
                 <p className="mt-0.5 font-medium text-[#0F172A]">
-                  {formatDateTimeUtc(selectedItem.event_timestamp)}
+                  <LocalDateTime value={selectedItem.event_timestamp} />
                 </p>
               </div>
               <div>

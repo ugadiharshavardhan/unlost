@@ -23,7 +23,7 @@ import {
   useRealtimeNotifications,
   type RealtimeNotificationRow,
 } from "@/hooks/use-realtime-notifications";
-import { formatDateTimeUtc } from "@/utils/format-date";
+import { LocalDateTime } from "@/components/shared/local-time";
 
 export interface EmailPreferences {
   matchAlerts: boolean;
@@ -219,7 +219,7 @@ export function NotificationsClient({
                         {notif.message}
                       </p>
                       <p className="mt-1.5 font-mono text-[11px] text-[#94A3B8]">
-                        {formatDateTimeUtc(notif.created_at)}
+                        <LocalDateTime value={notif.created_at} />
                       </p>
                     </div>
                   </div>
