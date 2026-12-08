@@ -244,13 +244,18 @@ export function LandingPage({
                       )}
                       <CardContent className="p-4 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <Badge
-                            variant={
-                              item.report_type === "LOST" ? "warning" : "teal"
-                            }
-                          >
-                            {item.report_type}
-                          </Badge>
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              variant={
+                                item.report_type === "LOST" ? "warning" : "teal"
+                              }
+                            >
+                              {item.report_type}
+                            </Badge>
+                            {item.case_status === "recovered" && (
+                              <Badge variant="success">Claimed</Badge>
+                            )}
+                          </div>
                           <span className="text-[11px] text-[#475569]">
                             {CATEGORY_LABELS[item.category]}
                           </span>
@@ -286,7 +291,7 @@ export function LandingPage({
             <div className="flex items-center gap-2 mb-6">
               <ShieldCheck className="h-4 w-4 text-[#2563EB]" />
               <h2 className="text-base font-semibold text-[#0F172A]">
-                How Reclaim AI Works
+                How Unlost Works
               </h2>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

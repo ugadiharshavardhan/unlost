@@ -114,6 +114,33 @@ export async function getPublicItems(
       rows = rows.filter((r) => r.location_name.toLowerCase().includes(loc));
     }
 
+    // Deduplicate paired recovered/claimed items so only one item shows with Claimed status
+    const recoveredIds = rows
+      .filter((r) => r.case_status === "recovered")
+      .map((r) => r.id);
+    if (recoveredIds.length > 0) {
+      const { data: pairedMatches } = await admin
+        .from("matches")
+        .select("lost_report_id, found_report_id")
+        .in("status", ["approved", "recovered"])
+        .or(
+          `lost_report_id.in.(${recoveredIds.join(",")}),found_report_id.in.(${recoveredIds.join(",")})`
+        );
+
+      const hiddenPairedIds = new Set<string>();
+      for (const m of pairedMatches ?? []) {
+        if (
+          !hiddenPairedIds.has(m.lost_report_id) &&
+          !hiddenPairedIds.has(m.found_report_id)
+        ) {
+          hiddenPairedIds.add(m.lost_report_id);
+        }
+      }
+      if (hiddenPairedIds.size > 0) {
+        rows = rows.filter((r) => !hiddenPairedIds.has(r.id));
+      }
+    }
+
     const signedBatch = await signImagePathsBatch(
       rows.map((r) => r.image_paths ?? [])
     );
