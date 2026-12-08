@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   Calendar,
   CheckCircle2,
@@ -23,6 +24,7 @@ export function RecoveryClient({
 }: {
   initialCases: RecoveryCaseSummary[];
 }) {
+  const router = useRouter();
   const [cases, setCases] = React.useState<RecoveryCaseSummary[]>(initialCases);
   const [generatedCodes, setGeneratedCodes] = React.useState<
     Record<string, string>
@@ -201,6 +203,7 @@ export function RecoveryClient({
               : c
           )
         );
+        router.refresh();
       }
     } catch {
       setErrorMap((p) => ({
@@ -508,17 +511,21 @@ export function RecoveryClient({
                             <input
                               type="text"
                               inputMode="numeric"
-                              maxLength={6}
                               value={confirmInputs[item.claimId] ?? ""}
                               onChange={(e) =>
                                 setConfirmInputs((p) => ({
                                   ...p,
-                                  [item.claimId]: e.target.value.replace(
-                                    /\D/g,
-                                    ""
-                                  ),
+                                  [item.claimId]: e.target.value
+                                    .replace(/\D/g, "")
+                                    .slice(0, 6),
                                 }))
                               }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleFinderVerifyCode(item.claimId);
+                                }
+                              }}
                               placeholder="6-digit code"
                               aria-label="Enter 6-digit pickup code"
                               className="h-9 flex-1 rounded-lg border border-[#E2E8F0] px-3 font-mono text-sm tracking-widest text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
@@ -526,10 +533,7 @@ export function RecoveryClient({
                             <Button
                               type="button"
                               size="sm"
-                              disabled={
-                                loadingKey === `finder:${item.claimId}` ||
-                                !item.handoffCodeReady
-                              }
+                              disabled={loadingKey === `finder:${item.claimId}`}
                               onClick={() => handleFinderVerifyCode(item.claimId)}
                             >
                               {loadingKey === `finder:${item.claimId}` && (
