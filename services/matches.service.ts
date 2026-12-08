@@ -114,13 +114,34 @@ export async function listUserMatches(): Promise<EnrichedMatch[]> {
     (claimRows ?? []).map((c) => [c.match_id, c.id])
   );
 
-  return matchRows.map((m) => {
+  const enriched: EnrichedMatch[] = [];
+
+  for (const m of matchRows) {
     const lostOwner = ownerMap.get(m.lost_report_id);
     const foundOwner = ownerMap.get(m.found_report_id);
     const isLostOwner = lostOwner === user.id;
     const isOwnFoundReport = foundOwner === user.id;
 
-    return {
+    if (!isLostOwner && !isOwnFoundReport) continue;
+
+    const lostReport = reportMap.get(m.lost_report_id) ?? null;
+    const foundReport = reportMap.get(m.found_report_id) ?? null;
+    const existingClaimId = claimByMatch.get(m.id) ?? null;
+
+    if (
+      existingClaimId ||
+      m.status === "recovered" ||
+      m.status === "approved" ||
+      m.status === "rejected" ||
+      !lostReport ||
+      !foundReport ||
+      ["recovered", "closed", "cancelled"].includes(lostReport.case_status) ||
+      ["recovered", "closed", "cancelled"].includes(foundReport.case_status)
+    ) {
+      continue;
+    }
+
+    enriched.push({
       id: m.id,
       visual_score: Number(m.visual_score ?? 0),
       semantic_score: Number(m.semantic_score ?? 0),
@@ -135,9 +156,11 @@ export async function listUserMatches(): Promise<EnrichedMatch[]> {
       created_at: m.created_at,
       canInitiateClaim: isLostOwner && !isOwnFoundReport,
       isOwnFoundReport,
-      existingClaimId: claimByMatch.get(m.id) ?? null,
-      lostReport: reportMap.get(m.lost_report_id) ?? null,
-      foundReport: reportMap.get(m.found_report_id) ?? null,
-    };
-  });
+      existingClaimId: null,
+      lostReport,
+      foundReport,
+    });
+  }
+
+  return enriched;
 }

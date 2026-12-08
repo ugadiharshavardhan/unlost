@@ -190,7 +190,7 @@ export async function listRecoveryCasesForUser(
     reportIds.length > 0
       ? await admin
           .from("item_reports")
-          .select("id, owner_id, case_code, title, location_name, image_paths")
+          .select("id, owner_id, case_code, title, location_name, image_paths, case_status")
           .in("id", reportIds)
       : { data: [] };
 
@@ -215,6 +215,14 @@ export async function listRecoveryCasesForUser(
     const found = reportMap.get(match.found_report_id);
     const session = sessionMap.get(claim.id);
     if (!lost || !found || !session) continue;
+
+    if (
+      session.confirmation_status === "confirmed" ||
+      lost.case_status === "recovered" ||
+      found.case_status === "recovered"
+    ) {
+      continue;
+    }
 
     const isClaimant = claim.claimant_id === userId;
     const isFinder = found.owner_id === userId;

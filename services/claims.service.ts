@@ -305,7 +305,10 @@ export async function listUserClaims(
     claims.map((c) => getClaimForUser({ claimId: c.id, userId }))
   );
 
-  return details.filter((d): d is SafeClaimDetail => d !== null);
+  return details.filter(
+    (d): d is SafeClaimDetail =>
+      d !== null && d.approval_status !== "approved"
+  );
 }
 
 export async function getClaimForUser(params: {

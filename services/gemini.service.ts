@@ -180,6 +180,7 @@ export async function verifyGeminiModel(modelOverride?: string): Promise<{
         statusCode: 502,
       });
     }
+    verifiedModelsCache.add(model);
     return { model, supportedActions: actions };
   } catch (err) {
     throw classifyGeminiError(err);
