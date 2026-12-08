@@ -1,8 +1,10 @@
-# Reclaim AI — The Autonomous Lost & Found Detective
+# Unlost — Autonomous AI Lost & Found Platform
 
-**Tagline:** *You lose it. AI finds it.*
+**Tagline:** *Lost doesn't mean gone.*  
+**Live Deployment:** https://unlost-a.vercel.app/  
+**Repository:** https://github.com/ugadiharshavardhan/unlost
 
-Reclaim AI is a full-stack public-utility Lost & Found platform that pairs Google Gemini multimodal reasoning with deterministic spatial/temporal scoring, blind ownership verification, fraud anomaly screening, Supabase Realtime alerts, and dual-confirmed 6-digit recovery handoffs.
+Unlost is an intelligent lost and found platform that connects people with their belongings through AI-powered image and description matching, blind ownership verification, fraud anomaly screening, Supabase Realtime alerts, and dual-confirmed 6-digit recovery handoffs.
 
 ---
 
@@ -122,7 +124,10 @@ cp .env.example .env.local
 
 # 3. Apply SQL migrations in Supabase (see Section 11)
 
-# 4. Run local development server
+# 4. Run automated tests
+npm test
+
+# 5. Run local development server
 npm run dev
 ```
 
@@ -140,8 +145,8 @@ Defined in `.env.example`:
 | `GEMINI_API_KEY` | **Server-only** | Google Gemini API key (`@google/genai`) |
 | `GEMINI_MODEL` | **Server-only** | Gemini model ID verified for multimodal + structured JSON output (default configured: `gemini-3.5-flash-lite`) |
 | `NEXT_PUBLIC_APP_URL` | Public | Canonical site URL (`http://localhost:3000` locally, production Vercel URL in deployment) |
-| `RESEND_API_KEY` | **Server-only (Optional)** | Optional transactional email API key for alert notifications |
-| `EMAIL_FROM` | **Server-only (Optional)** | Sender header used when `RESEND_API_KEY` is configured |
+| `GMAIL_USER` | **Server-only (Optional)** | Gmail address used with Nodemailer SMTP for OTP and notification emails |
+| `GMAIL_APP_PASSWORD` | **Server-only (Optional)** | 16-character Gmail App Password for SMTP delivery |
 
 ## 11. Database Migration Instructions
 
