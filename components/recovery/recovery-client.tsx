@@ -32,6 +32,27 @@ export function RecoveryClient({
   const [confirmInputs, setConfirmInputs] = React.useState<
     Record<string, string>
   >({});
+
+  React.useEffect(() => {
+    const hasPending = cases.some((c) => c.confirmationStatus === "pending");
+    if (!hasPending) return;
+
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch("/api/recovery", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = await res.json();
+        if (Array.isArray(body.cases)) {
+          setCases(body.cases);
+        }
+      } catch {
+        // Ignore transient background refresh errors
+      }
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [cases]);
   const [pickupEdits, setPickupEdits] = React.useState<
     Record<string, { location: string; time: string; notes: string }>
   >(() => {
