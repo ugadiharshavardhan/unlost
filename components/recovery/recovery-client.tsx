@@ -142,6 +142,7 @@ export function RecoveryClient({
               ? {
                   ...c,
                   claimantConfirmed: true,
+                  finderConfirmed: body.resolved ? true : c.finderConfirmed,
                   confirmationStatus: body.resolved
                     ? "confirmed"
                     : c.confirmationStatus,
@@ -152,6 +153,7 @@ export function RecoveryClient({
               : c
           )
         );
+        router.refresh();
       }
     } catch {
       setErrorMap((p) => ({ ...p, [claimId]: "Network error." }));
@@ -192,6 +194,9 @@ export function RecoveryClient({
               ? {
                   ...c,
                   finderConfirmed: true,
+                  claimantConfirmed: body.resolved
+                    ? true
+                    : c.claimantConfirmed,
                   codeUsed: true,
                   confirmationStatus: body.resolved
                     ? "confirmed"
@@ -244,10 +249,18 @@ export function RecoveryClient({
           { label: "Approved", done: true },
           {
             label: "Pickup Planned",
-            done: Boolean(item.pickupLocation || item.handoffCodeReady),
+            done:
+              isConfirmed ||
+              Boolean(item.pickupLocation || item.handoffCodeReady),
           },
-          { label: "Finder Verified Code", done: item.finderConfirmed },
-          { label: "Owner Confirmed Receipt", done: item.claimantConfirmed },
+          {
+            label: "Finder Verified Code",
+            done: isConfirmed || item.finderConfirmed,
+          },
+          {
+            label: "Owner Confirmed Receipt",
+            done: isConfirmed || item.claimantConfirmed,
+          },
           { label: "Resolved", done: isConfirmed },
         ];
 
