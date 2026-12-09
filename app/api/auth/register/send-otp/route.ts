@@ -2,16 +2,19 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  createServerOtpChallenge,
   findAuthUserByEmail,
   generateNumericOtp,
-  hashAuthOtp,
   OTP_TTL_MS,
   REG_OTP_COOKIE,
   sealOtpToken,
-  type PendingRegisterToken,
+  signChallengeCookie,
 } from "@/services/auth-otp.service";
 import { sendOtpEmail } from "@/services/email.service";
-import { checkRateLimit } from "@/utils/rate-limit";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
 
 const SendRegisterOtpSchema = z.object({
   fullName: z.string().trim().min(2, "Please enter your full name.").max(120),
@@ -33,15 +36,15 @@ export async function POST(request: Request) {
   }
 
   const normalizedEmail = parsed.data.email.toLowerCase();
-  const rl = checkRateLimit({
+  const rl = await checkDistributedRateLimit({
     key: `reg_otp:${normalizedEmail}`,
     limit: 5,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many OTP requests. Please wait a minute and try again." },
-      { status: 429 }
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many OTP requests. Please wait a minute and try again."
     );
   }
 
@@ -58,6 +61,25 @@ export async function POST(request: Request) {
   }
 
   const otp = generateNumericOtp();
+  const encryptedPayload = sealOtpToken({
+    fullName: parsed.data.fullName,
+    password: parsed.data.password,
+  });
+
+  const challenge = await createServerOtpChallenge({
+    purpose: "register",
+    email: normalizedEmail,
+    otp,
+    encryptedPayload,
+  });
+
+  if ("error" in challenge) {
+    return NextResponse.json(
+      { error: "Unable to initialize verification challenge." },
+      { status: 500 }
+    );
+  }
+
   const emailResult = await sendOtpEmail({
     to: normalizedEmail,
     otp,
@@ -72,23 +94,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const pending: PendingRegisterToken = {
-    email: normalizedEmail,
-    fullName: parsed.data.fullName,
-    password: parsed.data.password,
-    otpHash: hashAuthOtp(otp, "register", normalizedEmail),
-    expiresAt: Date.now() + OTP_TTL_MS,
-    attempts: 0,
-  };
-
   const cookieStore = await cookies();
-  cookieStore.set(REG_OTP_COOKIE, sealOtpToken(pending), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: Math.floor(OTP_TTL_MS / 1000),
-  });
+  cookieStore.set(
+    REG_OTP_COOKIE,
+    signChallengeCookie({
+      challengeId: challenge.challengeId,
+      email: normalizedEmail,
+      purpose: "register",
+    }),
+    {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: Math.floor(OTP_TTL_MS / 1000),
+    }
+  );
 
   return NextResponse.json({
     success: true,

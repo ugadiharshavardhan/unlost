@@ -81,6 +81,7 @@ export async function evaluateCandidatePair(params: {
   lostImage?: LoadedImagePart | null;
   foundImage?: LoadedImagePart | null;
   modelOverride?: string;
+  deadlineMs?: number;
 }): Promise<DetectiveCandidateEvaluation> {
   const { lostReport, foundReport, lostImage, foundImage } = params;
 
@@ -133,6 +134,7 @@ export async function evaluateCandidatePair(params: {
     timeoutMs: 45000,
     maxRetries: 1,
     modelOverride: params.modelOverride,
+    deadlineMs: params.deadlineMs,
   });
 
   const comparison: DetectiveComparison = aiResult.data;

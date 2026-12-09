@@ -10,6 +10,7 @@ import {
   type DbItemReport,
 } from "@/types/reports";
 import { VisionAnalysisSchema } from "@/types/ai";
+import { validateImageSignature } from "@/utils/image-security";
 
 const BUCKET_NAME = "item-images";
 const SIGNED_URL_TTL_SECONDS = 3600;
@@ -141,6 +142,14 @@ export async function createReportWithImages(params: {
     if (file.size > MAX_IMAGE_SIZE_BYTES) {
       return {
         error: `Image "${file.name}" exceeds the 5 MB size limit.`,
+        status: 400,
+      };
+    }
+    const headerBuf = Buffer.from(await file.arrayBuffer());
+    const sigCheck = validateImageSignature(headerBuf, file.type);
+    if (!sigCheck.valid) {
+      return {
+        error: sigCheck.error ?? `Invalid image signature for "${file.name}".`,
         status: 400,
       };
     }

@@ -2,14 +2,14 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  MAX_OTP_ATTEMPTS,
   RESET_OTP_COOKIE,
-  RESET_VERIFIED_TTL_MS,
-  sealOtpToken,
-  unsealOtpToken,
-  verifyAuthOtpHash,
-  type PendingResetToken,
+  verifyChallengeCookie,
+  verifyServerOtpChallenge,
 } from "@/services/auth-otp.service";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
 
 const ForgotVerifySchema = z.object({
   otp: z.string().trim().regex(/^\d{6}$/, "Please enter the 6-digit OTP code."),
@@ -26,18 +26,38 @@ export async function POST(request: Request) {
   }
 
   const cookieStore = await cookies();
-  const pending = unsealOtpToken<PendingResetToken>(
-    cookieStore.get(RESET_OTP_COOKIE)?.value
+  const signed = verifyChallengeCookie(
+    cookieStore.get(RESET_OTP_COOKIE)?.value,
+    "forgot_password"
   );
 
-  if (!pending) {
+  if (!signed) {
     return NextResponse.json(
-      { error: "No active password reset session found. Please request a new OTP." },
+      {
+        error:
+          "No active password reset session found. Please request a new OTP.",
+      },
       { status: 400 }
     );
   }
 
-  if (Date.now() > pending.expiresAt) {
+  const rl = await checkDistributedRateLimit({
+    key: `forgot_verify:${signed.challengeId}`,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitResponse(rl.retryAfterSeconds);
+  }
+
+  const verifyResult = await verifyServerOtpChallenge({
+    challengeId: signed.challengeId,
+    purpose: "forgot_password",
+    email: signed.email,
+    otp: parsed.data.otp,
+  });
+
+  if (verifyResult.status === "EXPIRED") {
     cookieStore.delete(RESET_OTP_COOKIE);
     return NextResponse.json(
       { error: "This reset code has expired. Please request a new 6-digit code." },
@@ -45,7 +65,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (pending.attempts >= MAX_OTP_ATTEMPTS) {
+  if (verifyResult.status === "LOCKED") {
     cookieStore.delete(RESET_OTP_COOKIE);
     return NextResponse.json(
       { error: "Maximum OTP attempts reached. Please request a new code." },
@@ -53,64 +73,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const isValid = verifyAuthOtpHash(
-    parsed.data.otp,
-    "forgot_password",
-    pending.email,
-    pending.otpHash
-  );
-
-  if (!isValid) {
-    const nextAttempts = pending.attempts + 1;
-    const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
-    if (remaining === 0) {
-      cookieStore.delete(RESET_OTP_COOKIE);
-      return NextResponse.json(
-        {
-          error:
-            "Invalid 6-digit OTP and maximum attempts reached. Please request a new code.",
-        },
-        { status: 429 }
-      );
-    }
-
-    const updated: PendingResetToken = {
-      ...pending,
-      attempts: nextAttempts,
-    };
-    const remainingSec = Math.max(
-      30,
-      Math.floor((pending.expiresAt - Date.now()) / 1000)
-    );
-    cookieStore.set(RESET_OTP_COOKIE, sealOtpToken(updated), {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: remainingSec,
-    });
-
+  if (verifyResult.status === "INVALID") {
     return NextResponse.json(
       {
-        error: `Invalid 6-digit OTP code. ${remaining} attempt(s) remaining.`,
+        error: `Invalid 6-digit OTP code. ${verifyResult.attemptsRemaining} attempt(s) remaining.`,
       },
       { status: 400 }
     );
   }
 
-  const verifiedToken: PendingResetToken = {
-    ...pending,
-    verified: true,
-    expiresAt: Date.now() + RESET_VERIFIED_TTL_MS,
-  };
-
-  cookieStore.set(RESET_OTP_COOKIE, sealOtpToken(verifiedToken), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: Math.floor(RESET_VERIFIED_TTL_MS / 1000),
-  });
+  if (verifyResult.status !== "VERIFIED") {
+    cookieStore.delete(RESET_OTP_COOKIE);
+    return NextResponse.json(
+      { error: "Reset challenge is invalid or already consumed." },
+      { status: 400 }
+    );
+  }
 
   return NextResponse.json({
     success: true,

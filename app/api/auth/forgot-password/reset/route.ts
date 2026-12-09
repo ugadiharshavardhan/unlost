@@ -4,10 +4,14 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
+  consumeServerOtpChallenge,
   RESET_OTP_COOKIE,
-  unsealOtpToken,
-  type PendingResetToken,
+  verifyChallengeCookie,
 } from "@/services/auth-otp.service";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
 
 const ResetPasswordSchema = z
   .object({
@@ -33,32 +37,49 @@ export async function POST(request: Request) {
   }
 
   const cookieStore = await cookies();
-  const verifiedToken = unsealOtpToken<PendingResetToken>(
-    cookieStore.get(RESET_OTP_COOKIE)?.value
+  const signed = verifyChallengeCookie(
+    cookieStore.get(RESET_OTP_COOKIE)?.value,
+    "forgot_password"
   );
 
-  if (!verifiedToken || !verifiedToken.verified) {
+  if (!signed) {
     return NextResponse.json(
       { error: "OTP verification is required before resetting your password." },
       { status: 403 }
     );
   }
 
-  if (Date.now() > verifiedToken.expiresAt) {
-    cookieStore.delete(RESET_OTP_COOKIE);
+  const rl = await checkDistributedRateLimit({
+    key: `forgot_reset:${signed.challengeId}`,
+    limit: 5,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitResponse(rl.retryAfterSeconds);
+  }
+
+  const consumed = await consumeServerOtpChallenge({
+    challengeId: signed.challengeId,
+    purpose: "forgot_password",
+  });
+
+  cookieStore.delete(RESET_OTP_COOKIE);
+
+  if (consumed.status !== "CONSUMED_OK" || !consumed.userId) {
     return NextResponse.json(
-      { error: "Password reset session expired. Please request a new OTP." },
-      { status: 400 }
+      {
+        error:
+          "Password reset session expired, unverified, or already used. Please request a new OTP.",
+      },
+      { status: 403 }
     );
   }
 
   const admin = createAdminClient();
   const { error: updateErr } = await admin.auth.admin.updateUserById(
-    verifiedToken.userId,
+    consumed.userId,
     { password: parsed.data.password }
   );
-
-  cookieStore.delete(RESET_OTP_COOKIE);
 
   if (updateErr) {
     return NextResponse.json(
@@ -69,7 +90,7 @@ export async function POST(request: Request) {
 
   const supabase = await createClient();
   const { error: signInErr } = await supabase.auth.signInWithPassword({
-    email: verifiedToken.email,
+    email: consumed.email,
     password: parsed.data.password,
   });
 

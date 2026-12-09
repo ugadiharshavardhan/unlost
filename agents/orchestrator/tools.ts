@@ -84,6 +84,7 @@ export async function toolCompareEvidence(args: {
   foundReport: DbItemReport;
   lostImage: LoadedImagePart | null;
   foundImage: LoadedImagePart | null;
+  deadlineMs?: number;
 }): Promise<DetectiveCandidateEvaluation> {
   UuidSchema.parse(args.lostReport.id);
   UuidSchema.parse(args.foundReport.id);

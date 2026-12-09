@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { runInvestigationPipeline } from "@/services/investigation.service";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
+
+const UuidSchema = z.string().uuid("Invalid report ID.");
 
 export const maxDuration = 60;
 
@@ -18,6 +25,21 @@ export async function POST(
   }
 
   const { id } = await context.params;
+  if (!UuidSchema.safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid report ID." }, { status: 400 });
+  }
+
+  const rl = await checkDistributedRateLimit({
+    key: `investigate_retry:${user.id}`,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many investigation retries. Please wait a minute."
+    );
+  }
   const { data: report } = await supabase
     .from("item_reports")
     .select("id, owner_id")

@@ -1,0 +1,49 @@
+name: Unlost CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-security-build:
+    runs-on: ubuntu-latest
+
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-service-role-key-at-least-32-chars
+      GEMINI_API_KEY: ci-placeholder-gemini-key
+      GEMINI_MODEL: gemini-3.5-flash-lite
+      AUTH_OTP_SECRET: ci-placeholder-auth-otp-secret-32-characters
+      RECOVERY_CODE_SECRET: ci-placeholder-recovery-secret-32-characters
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run deterministic test suite with coverage
+        run: npm run test:coverage
+
+      - name: Run security & dependency audit
+        run: npm run security:audit
+
+      - name: Build Next.js production bundle
+        run: npm run build

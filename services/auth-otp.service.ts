@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getAuthOtpSecret } from "@/lib/security/env";
 
 if (typeof window !== "undefined") {
   throw new Error(
@@ -7,18 +8,14 @@ if (typeof window !== "undefined") {
   );
 }
 
-export const REG_OTP_COOKIE = "reclaim_reg_otp";
-export const RESET_OTP_COOKIE = "reclaim_reset_otp";
+export const REG_OTP_COOKIE = "unlost_reg_challenge";
+export const RESET_OTP_COOKIE = "unlost_reset_challenge";
 export const OTP_TTL_MS = 10 * 60 * 1000;
 export const RESET_VERIFIED_TTL_MS = 5 * 60 * 1000;
 export const MAX_OTP_ATTEMPTS = 5;
 
 function getSecretKey(): Buffer {
-  const secret =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.GEMINI_API_KEY ||
-    "reclaim-local-auth-otp-secret";
-  return crypto.createHash("sha256").update(secret).digest();
+  return crypto.createHash("sha256").update(getAuthOtpSecret()).digest();
 }
 
 export function generateNumericOtp(): string {
@@ -78,22 +75,191 @@ export function unsealOtpToken<T>(token: string | undefined): T | null {
   }
 }
 
-export interface PendingRegisterToken {
+export interface SignedChallengeCookie {
+  challengeId: string;
   email: string;
-  fullName: string;
-  password: string;
-  otpHash: string;
-  expiresAt: number;
-  attempts: number;
+  purpose: "register" | "forgot_password";
 }
 
-export interface PendingResetToken {
-  userId: string;
+export function signChallengeCookie(payload: SignedChallengeCookie): string {
+  const data = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const mac = crypto
+    .createHmac("sha256", getSecretKey())
+    .update(data)
+    .digest("base64url");
+  return `${data}.${mac}`;
+}
+
+export function verifyChallengeCookie(
+  raw: string | undefined,
+  expectedPurpose: "register" | "forgot_password"
+): SignedChallengeCookie | null {
+  if (!raw) return null;
+  const parts = raw.split(".");
+  if (parts.length !== 2) return null;
+
+  const [data, mac] = parts;
+  const expectedMac = crypto
+    .createHmac("sha256", getSecretKey())
+    .update(data)
+    .digest("base64url");
+
+  const a = Buffer.from(mac, "utf8");
+  const b = Buffer.from(expectedMac, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(data, "base64url").toString("utf8")
+    ) as SignedChallengeCookie;
+    if (
+      !parsed.challengeId ||
+      !parsed.email ||
+      parsed.purpose !== expectedPurpose
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function createServerOtpChallenge(params: {
+  purpose: "register" | "forgot_password";
   email: string;
-  otpHash: string;
-  expiresAt: number;
-  attempts: number;
-  verified: boolean;
+  otp: string;
+  userId?: string | null;
+  encryptedPayload?: string | null;
+}): Promise<{ challengeId: string } | { error: string }> {
+  const admin = createAdminClient();
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const otpHash = hashAuthOtp(params.otp, params.purpose, normalizedEmail);
+  const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+
+  // Invalidate prior unused challenges for this email & purpose
+  await admin
+    .from("auth_otp_challenges")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("email", normalizedEmail)
+    .eq("purpose", params.purpose)
+    .is("consumed_at", null);
+
+  const { data, error } = await admin
+    .from("auth_otp_challenges")
+    .insert({
+      purpose: params.purpose,
+      email: normalizedEmail,
+      user_id: params.userId ?? null,
+      otp_hash: otpHash,
+      encrypted_payload: params.encryptedPayload ?? null,
+      expires_at: expiresAt,
+      max_attempts: MAX_OTP_ATTEMPTS,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data?.id) {
+    return {
+      error: error?.message ?? "Failed to initialize OTP challenge.",
+    };
+  }
+
+  return { challengeId: data.id };
+}
+
+export type VerifyChallengeResult =
+  | {
+      status: "VERIFIED";
+      email: string;
+      userId: string | null;
+      encryptedPayload: string | null;
+    }
+  | { status: "INVALID"; attemptsRemaining: number }
+  | { status: "LOCKED" | "EXPIRED" | "CONSUMED" | "NOT_FOUND" };
+
+export async function verifyServerOtpChallenge(params: {
+  challengeId: string;
+  purpose: "register" | "forgot_password";
+  email: string;
+  otp: string;
+}): Promise<VerifyChallengeResult> {
+  const admin = createAdminClient();
+  const otpHash = hashAuthOtp(params.otp, params.purpose, params.email);
+  const { data, error } = await admin.rpc("verify_auth_otp_challenge", {
+    p_challenge_id: params.challengeId,
+    p_purpose: params.purpose,
+    p_otp_hash: otpHash,
+    p_verified_ttl_ms: RESET_VERIFIED_TTL_MS,
+  });
+
+  if (error || !data) {
+    return { status: "NOT_FOUND" };
+  }
+
+  const res = data as Record<string, unknown>;
+  if (res.status === "VERIFIED") {
+    return {
+      status: "VERIFIED",
+      email: String(res.email ?? params.email),
+      userId: res.user_id ? String(res.user_id) : null,
+      encryptedPayload: res.encrypted_payload
+        ? String(res.encrypted_payload)
+        : null,
+    };
+  }
+  if (res.status === "INVALID") {
+    return {
+      status: "INVALID",
+      attemptsRemaining: Number(res.attempts_remaining ?? 0),
+    };
+  }
+  return {
+    status: (res.status as "LOCKED" | "EXPIRED" | "CONSUMED" | "NOT_FOUND") ?? "NOT_FOUND",
+  };
+}
+
+export async function consumeServerOtpChallenge(params: {
+  challengeId: string;
+  purpose: "register" | "forgot_password";
+}): Promise<
+  | {
+      status: "CONSUMED_OK";
+      email: string;
+      userId: string | null;
+      encryptedPayload: string | null;
+    }
+  | { status: "NOT_FOUND" | "CONSUMED" | "NOT_VERIFIED" | "EXPIRED" }
+> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("consume_auth_otp_challenge", {
+    p_challenge_id: params.challengeId,
+    p_purpose: params.purpose,
+  });
+
+  if (error || !data) {
+    return { status: "NOT_FOUND" };
+  }
+
+  const res = data as Record<string, unknown>;
+  if (res.status === "CONSUMED_OK") {
+    return {
+      status: "CONSUMED_OK",
+      email: String(res.email ?? ""),
+      userId: res.user_id ? String(res.user_id) : null,
+      encryptedPayload: res.encrypted_payload
+        ? String(res.encrypted_payload)
+        : null,
+    };
+  }
+
+  return {
+    status:
+      (res.status as "NOT_FOUND" | "CONSUMED" | "NOT_VERIFIED" | "EXPIRED") ??
+      "NOT_FOUND",
+  };
 }
 
 /**

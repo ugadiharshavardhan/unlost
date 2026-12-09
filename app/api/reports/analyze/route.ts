@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { runVisionAgent, type VisionImageInput } from "@/agents/vision.agent";
 import { GeminiServiceError } from "@/services/gemini.service";
+import { validateImageSignature } from "@/utils/image-security";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
 
 export const maxDuration = 60;
 
@@ -13,6 +18,18 @@ export async function POST(request: Request) {
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = await checkDistributedRateLimit({
+    key: `vision_analyze:${user.id}`,
+    limit: 15,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many AI analysis requests. Please wait a minute."
+    );
   }
 
   try {
@@ -32,11 +49,22 @@ export async function POST(request: Request) {
       .filter((entry): entry is File => entry instanceof File && entry.size > 0);
 
     const images: VisionImageInput[] = await Promise.all(
-      files.map(async (file) => ({
-        buffer: Buffer.from(await file.arrayBuffer()),
-        mimeType: file.type,
-        filename: file.name,
-      }))
+      files.map(async (file) => {
+        const buffer = Buffer.from(await file.arrayBuffer());
+        const sigCheck = validateImageSignature(buffer, file.type);
+        if (!sigCheck.valid) {
+          throw new GeminiServiceError({
+            message: sigCheck.error ?? "Invalid image file signature.",
+            code: "INVALID_INPUT",
+            statusCode: 400,
+          });
+        }
+        return {
+          buffer,
+          mimeType: sigCheck.detectedMime ?? file.type,
+          filename: file.name,
+        };
+      })
     );
 
     const result = await runVisionAgent({

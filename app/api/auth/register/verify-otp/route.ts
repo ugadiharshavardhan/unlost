@@ -4,14 +4,17 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
+  consumeServerOtpChallenge,
   findAuthUserByEmail,
-  MAX_OTP_ATTEMPTS,
   REG_OTP_COOKIE,
-  sealOtpToken,
   unsealOtpToken,
-  verifyAuthOtpHash,
-  type PendingRegisterToken,
+  verifyChallengeCookie,
+  verifyServerOtpChallenge,
 } from "@/services/auth-otp.service";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
 
 const VerifyRegisterOtpSchema = z.object({
   otp: z.string().trim().regex(/^\d{6}$/, "Please enter the 6-digit OTP code."),
@@ -28,11 +31,12 @@ export async function POST(request: Request) {
   }
 
   const cookieStore = await cookies();
-  const pending = unsealOtpToken<PendingRegisterToken>(
-    cookieStore.get(REG_OTP_COOKIE)?.value
+  const signed = verifyChallengeCookie(
+    cookieStore.get(REG_OTP_COOKIE)?.value,
+    "register"
   );
 
-  if (!pending) {
+  if (!signed) {
     return NextResponse.json(
       {
         error:
@@ -42,7 +46,23 @@ export async function POST(request: Request) {
     );
   }
 
-  if (Date.now() > pending.expiresAt) {
+  const rl = await checkDistributedRateLimit({
+    key: `reg_verify:${signed.challengeId}`,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitResponse(rl.retryAfterSeconds);
+  }
+
+  const verifyResult = await verifyServerOtpChallenge({
+    challengeId: signed.challengeId,
+    purpose: "register",
+    email: signed.email,
+    otp: parsed.data.otp,
+  });
+
+  if (verifyResult.status === "EXPIRED") {
     cookieStore.delete(REG_OTP_COOKIE);
     return NextResponse.json(
       { error: "This OTP has expired. Please request a new 6-digit code." },
@@ -50,7 +70,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (pending.attempts >= MAX_OTP_ATTEMPTS) {
+  if (verifyResult.status === "LOCKED") {
     cookieStore.delete(REG_OTP_COOKIE);
     return NextResponse.json(
       {
@@ -61,52 +81,50 @@ export async function POST(request: Request) {
     );
   }
 
-  const isValid = verifyAuthOtpHash(
-    parsed.data.otp,
-    "register",
-    pending.email,
-    pending.otpHash
-  );
-
-  if (!isValid) {
-    const nextAttempts = pending.attempts + 1;
-    const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
-    if (remaining === 0) {
-      cookieStore.delete(REG_OTP_COOKIE);
-      return NextResponse.json(
-        {
-          error:
-            "Invalid 6-digit OTP and maximum attempts reached. Please restart registration.",
-        },
-        { status: 429 }
-      );
-    }
-
-    const updated: PendingRegisterToken = {
-      ...pending,
-      attempts: nextAttempts,
-    };
-    const remainingSec = Math.max(
-      30,
-      Math.floor((pending.expiresAt - Date.now()) / 1000)
-    );
-    cookieStore.set(REG_OTP_COOKIE, sealOtpToken(updated), {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: remainingSec,
-    });
-
+  if (verifyResult.status === "INVALID") {
     return NextResponse.json(
       {
-        error: `Invalid 6-digit OTP code. ${remaining} attempt(s) remaining.`,
+        error: `Invalid 6-digit OTP code. ${verifyResult.attemptsRemaining} attempt(s) remaining.`,
       },
       { status: 400 }
     );
   }
 
-  const existing = await findAuthUserByEmail(pending.email);
+  if (verifyResult.status !== "VERIFIED") {
+    cookieStore.delete(REG_OTP_COOKIE);
+    return NextResponse.json(
+      {
+        error:
+          "Verification challenge is invalid or already used. Please restart registration.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const consumed = await consumeServerOtpChallenge({
+    challengeId: signed.challengeId,
+    purpose: "register",
+  });
+  if (consumed.status !== "CONSUMED_OK") {
+    cookieStore.delete(REG_OTP_COOKIE);
+    return NextResponse.json(
+      { error: "Verification session already consumed or expired." },
+      { status: 400 }
+    );
+  }
+
+  const registrationData = unsealOtpToken<{ fullName: string; password: string }>(
+    consumed.encryptedPayload ?? undefined
+  );
+  if (!registrationData?.fullName || !registrationData?.password) {
+    cookieStore.delete(REG_OTP_COOKIE);
+    return NextResponse.json(
+      { error: "Corrupted registration state. Please restart registration." },
+      { status: 400 }
+    );
+  }
+
+  const existing = await findAuthUserByEmail(consumed.email);
   if (existing) {
     cookieStore.delete(REG_OTP_COOKIE);
     return NextResponse.json(
@@ -121,20 +139,18 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
   const { data: created, error: createErr } = await admin.auth.admin.createUser({
-    email: pending.email,
-    password: pending.password,
+    email: consumed.email,
+    password: registrationData.password,
     email_confirm: true,
     user_metadata: {
-      full_name: pending.fullName,
+      full_name: registrationData.fullName,
     },
   });
 
   if (createErr || !created?.user) {
     const msg = createErr?.message ?? "Failed to create verified account.";
     const alreadyExists = msg.toLowerCase().includes("already");
-    if (alreadyExists) {
-      cookieStore.delete(REG_OTP_COOKIE);
-    }
+    cookieStore.delete(REG_OTP_COOKIE);
     return NextResponse.json(
       {
         error: alreadyExists
@@ -150,7 +166,7 @@ export async function POST(request: Request) {
     .upsert(
       {
         id: created.user.id,
-        full_name: pending.fullName,
+        full_name: registrationData.fullName,
       },
       { onConflict: "id" }
     )
@@ -158,8 +174,8 @@ export async function POST(request: Request) {
 
   const supabase = await createClient();
   const { error: signInErr } = await supabase.auth.signInWithPassword({
-    email: pending.email,
-    password: pending.password,
+    email: consumed.email,
+    password: registrationData.password,
   });
 
   cookieStore.delete(REG_OTP_COOKIE);

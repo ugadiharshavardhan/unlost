@@ -8,7 +8,10 @@ import {
   listRecoveryCasesForUser,
   updatePickupArrangement,
 } from "@/services/recovery.service";
-import { checkRateLimit } from "@/utils/rate-limit";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
 
 const RecoveryActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -57,15 +60,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rl = checkRateLimit({
+  const rl = await checkDistributedRateLimit({
     key: `recovery:${user.id}`,
     limit: 20,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many recovery requests. Please wait a minute." },
-      { status: 429 }
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many recovery requests. Please wait a minute."
     );
   }
 

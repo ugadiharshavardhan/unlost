@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { decideClaimByFinder } from "@/services/claims.service";
-import { checkRateLimit } from "@/utils/rate-limit";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
+
+const UuidSchema = z.string().uuid("Invalid claim ID.");
 
 const FinderDecisionSchema = z.object({
   decision: z.enum(["approve", "reject"]),
@@ -21,19 +26,22 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rl = checkRateLimit({
+  const rl = await checkDistributedRateLimit({
     key: `approve:${user.id}`,
     limit: 15,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests. Please wait before trying again." },
-      { status: 429 }
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many requests. Please wait before trying again."
     );
   }
 
   const { id } = await context.params;
+  if (!UuidSchema.safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid claim ID." }, { status: 400 });
+  }
   const body = await request.json().catch(() => null);
   const parsed = FinderDecisionSchema.safeParse(body);
   if (!parsed.success) {

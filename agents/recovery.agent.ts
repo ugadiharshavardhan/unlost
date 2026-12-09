@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getRecoveryCodeSecret } from "@/lib/security/env";
 import {
   toolCreateNotification,
   toolRecordExecutionEvent,
@@ -16,11 +17,7 @@ export const MAX_PICKUP_CODE_ATTEMPTS = 5;
 export const PICKUP_CODE_TTL_MS = 24 * 60 * 60 * 1000;
 
 function getDigestKey(): string {
-  return (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.GEMINI_API_KEY ||
-    "reclaim-recovery-fallback-key"
-  );
+  return getRecoveryCodeSecret();
 }
 
 /**

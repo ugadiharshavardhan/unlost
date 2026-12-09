@@ -141,6 +141,7 @@ export async function orchestrateReportIntakeAndMatching(params: {
         images: [sourceImage],
         reportType: sourceReport.report_type,
         userHint: `${sourceReport.title}. ${sourceReport.description}`,
+        deadlineMs: deadline,
       });
 
       const extracted: VisionAnalysis = visionResult.analysis;
@@ -302,6 +303,7 @@ export async function orchestrateReportIntakeAndMatching(params: {
         foundReport,
         lostImage: lostImg,
         foundImage: foundImg,
+        deadlineMs: deadline,
       });
 
       evaluatedCount++;

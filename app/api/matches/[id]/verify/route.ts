@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { initiateClaimVerification } from "@/services/claims.service";
 import { GeminiServiceError } from "@/services/gemini.service";
-import { checkRateLimit } from "@/utils/rate-limit";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
+
+const UuidSchema = z.string().uuid("Invalid match ID.");
 
 export const maxDuration = 60;
 
@@ -19,20 +25,23 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rl = checkRateLimit({
+  const rl = await checkDistributedRateLimit({
     key: `verify:${user.id}`,
     limit: 10,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Rate limit exceeded. Please wait before initiating another verification." },
-      { status: 429 }
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Rate limit exceeded. Please wait before initiating another verification."
     );
   }
 
   try {
     const { id } = await context.params;
+    if (!UuidSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "Invalid match ID." }, { status: 400 });
+    }
     const result = await initiateClaimVerification({
       matchId: id,
       userId: user.id,

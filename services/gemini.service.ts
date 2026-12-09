@@ -200,6 +200,7 @@ export interface StructuredGeminiOptions<T extends z.ZodType> {
   timeoutMs?: number;
   maxRetries?: number;
   modelOverride?: string;
+  deadlineMs?: number;
 }
 
 /**
@@ -214,7 +215,7 @@ export async function generateStructuredJson<T extends z.ZodType>(
   durationMs: number;
 }> {
   const startedAt = Date.now();
-  const timeoutMs = options.timeoutMs ?? 25000;
+  const baseTimeoutMs = options.timeoutMs ?? 25000;
   const maxRetries = options.maxRetries ?? 2;
 
   const { model } = await verifyGeminiModel(options.modelOverride);
@@ -224,8 +225,29 @@ export async function generateStructuredJson<T extends z.ZodType>(
   let lastError: GeminiServiceError | null = null;
 
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
+    const remainingBudgetMs =
+      typeof options.deadlineMs === "number"
+        ? options.deadlineMs - Date.now()
+        : baseTimeoutMs;
+
+    if (remainingBudgetMs <= 500) {
+      throw (
+        lastError ??
+        new GeminiServiceError({
+          message: "Investigation time budget exceeded before AI request.",
+          code: "TIMEOUT",
+          statusCode: 504,
+          retryable: true,
+        })
+      );
+    }
+
+    const attemptTimeoutMs = Math.max(
+      1000,
+      Math.min(baseTimeoutMs, remainingBudgetMs)
+    );
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
       const response = await ai.models.generateContent({
@@ -298,6 +320,13 @@ export async function generateStructuredJson<T extends z.ZodType>(
         classified.code === "RATE_LIMITED"
           ? 1200 * attempt
           : 500 * Math.pow(2, attempt - 1);
+
+      if (
+        typeof options.deadlineMs === "number" &&
+        Date.now() + backoffMs + 1500 >= options.deadlineMs
+      ) {
+        throw classified;
+      }
       await sleep(backoffMs);
     }
   }

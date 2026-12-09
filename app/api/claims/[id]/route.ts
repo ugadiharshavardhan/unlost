@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getClaimForUser, submitClaimAnswers } from "@/services/claims.service";
 import { GeminiServiceError } from "@/services/gemini.service";
-import { checkRateLimit } from "@/utils/rate-limit";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
+
+const UuidSchema = z.string().uuid("Invalid claim ID.");
 
 export const maxDuration = 60;
 
@@ -19,19 +25,22 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rl = checkRateLimit({
+  const rl = await checkDistributedRateLimit({
     key: `claim_read:${user.id}`,
     limit: 30,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many verification submissions. Please wait a minute." },
-      { status: 429 }
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many verification requests. Please wait a minute."
     );
   }
 
   const { id } = await context.params;
+  if (!UuidSchema.safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid claim ID." }, { status: 400 });
+  }
   const claim = await getClaimForUser({ claimId: id, userId: user.id });
 
   if (!claim) {
@@ -57,20 +66,23 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const rl = checkRateLimit({
+  const rl = await checkDistributedRateLimit({
     key: `claim_submit:${user.id}`,
     limit: 10,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many verification submissions. Please wait a minute." },
-      { status: 429 }
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many verification submissions. Please wait a minute."
     );
   }
 
   try {
     const { id } = await context.params;
+    if (!UuidSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "Invalid claim ID." }, { status: 400 });
+    }
     const body = await request.json().catch(() => null);
     if (!body) {
       return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });

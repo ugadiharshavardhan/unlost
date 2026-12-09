@@ -6,6 +6,37 @@ import { NextResponse, type NextRequest } from "next/server";
  * route protection for /dashboard/* and auth pages.
  */
 export async function updateSession(request: NextRequest) {
+  const method = request.method.toUpperCase();
+  const pathname = request.nextUrl.pathname;
+
+  // CSRF Origin verification for state-changing API routes
+  if (
+    pathname.startsWith("/api/") &&
+    (method === "POST" ||
+      method === "PUT" ||
+      method === "PATCH" ||
+      method === "DELETE")
+  ) {
+    const origin = request.headers.get("origin");
+    if (origin) {
+      const allowedOrigins = new Set<string>([request.nextUrl.origin]);
+      const configuredAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+      if (configuredAppUrl) {
+        try {
+          allowedOrigins.add(new URL(configuredAppUrl).origin);
+        } catch {
+          // Ignore malformed NEXT_PUBLIC_APP_URL
+        }
+      }
+      if (!allowedOrigins.has(origin)) {
+        return NextResponse.json(
+          { error: "Cross-origin request rejected." },
+          { status: 403 }
+        );
+      }
+    }
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -40,7 +71,6 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const pathname = request.nextUrl.pathname;
   const isProtectedRoute =
     pathname.startsWith("/dashboard") ||
     pathname === "/report-lost" ||

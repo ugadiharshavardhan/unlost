@@ -51,6 +51,7 @@ export async function runVisionAgent(params: {
   reportType?: "LOST" | "FOUND";
   userHint?: string;
   modelOverride?: string;
+  deadlineMs?: number;
 }): Promise<VisionAgentResult> {
   const startedAt = new Date().toISOString();
 
@@ -124,6 +125,7 @@ export async function runVisionAgent(params: {
     timeoutMs: 35000,
     maxRetries: 2,
     modelOverride: params.modelOverride,
+    deadlineMs: params.deadlineMs,
   });
 
   const completedAt = new Date().toISOString();

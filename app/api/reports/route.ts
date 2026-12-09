@@ -5,6 +5,10 @@ import {
   listUserReports,
 } from "@/services/reports.service";
 import { runInvestigationPipeline } from "@/services/investigation.service";
+import {
+  checkDistributedRateLimit,
+  rateLimitResponse,
+} from "@/utils/rate-limit";
 
 export const maxDuration = 60;
 
@@ -16,6 +20,18 @@ export async function GET() {
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = await checkDistributedRateLimit({
+    key: `reports_create:${user.id}`,
+    limit: 12,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many report submissions. Please wait a minute before trying again."
+    );
   }
 
   const reports = await listUserReports(user.id);
@@ -30,6 +46,18 @@ export async function POST(request: Request) {
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = await checkDistributedRateLimit({
+    key: `reports_create:${user.id}`,
+    limit: 12,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitResponse(
+      rl.retryAfterSeconds,
+      "Too many report submissions. Please wait a minute before trying again."
+    );
   }
 
   try {
